@@ -25,6 +25,40 @@ jobs:
         run: python3 _book_source/tools/build_preview.py --require-complete
       - name: Add validated SciAI and shared library entry
         run: python3 -m zipfile -e sciai-site.zip _book_source/_site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and verify Arithmetic and Algorithmic Complexity Theory
+        run: |
+          python3 -m zipfile -e arithmetic-complexity-source.zip _arithmetic_source
+          python3 -m pip install -r _arithmetic_source/requirements-reader.txt
+          npm install --prefix "$RUNNER_TEMP/arithmetic-mathjax" --no-audit --no-fund mathjax-full@3.2.1
+          python3 _arithmetic_source/build_reader.py --out _book_source/_site/ArithmeticComplexity --mathjax-dir "$RUNNER_TEMP/arithmetic-mathjax/node_modules/mathjax-full" --audit-ledger _arithmetic_source/ALGORITHM_PROOF_LEDGER.tsv
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          p=Path('_book_source/_site/ArithmeticComplexity')
+          report=json.loads((p/'build_manifest.json').read_text())
+          for key,value in {'chapters':22,'sections':321,'results':410,'current_text_rechecks':410,'semantic_unresolved_anchors':0,'definition_unresolved_pairs':0,'study_companions':22}.items():
+              assert report[key]==value,(key,report[key],value)
+          assert all((p/f'ch{i:02}.html').is_file() for i in range(22))
+          assert all((p/'assets'/f).is_file() for f in ('reader.css','reader.js','tex-svg.js'))
+          assert '算术和算法复杂度理论' in (p/'index.html').read_text()
+          assert 'data-theme-toggle' in (p/'index.html').read_text()
+          portal=p.parent/'projects.html'
+          html=portal.read_text()
+          card='<article><h2><a href="ArithmeticComplexity/">算术和算法复杂度理论</a></h2><p>22章：算术运算、张量方法、傅里叶变换、计数、整数分解与复杂度上下界。</p></article>'
+          if 'href="ArithmeticComplexity/"' not in html:
+              start=html.find('<section class="books"')
+              if start>=0:
+                  end=html.index('</section>',start)
+                  html=html[:end]+card+chr(10)+html[end:]
+              else:
+                  end=html.index('</main>')
+                  html=html[:end]+'<section class="books" aria-label="算术和算法复杂度理论">'+card+'</section>'+chr(10)+html[end:]
+              portal.write_text(html)
+          print('ArithmeticComplexity verified:',report['html_pages'],'HTML pages')
+          PY
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
@@ -39,6 +73,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy both books
+      - name: Deploy learning library
         id: deployment
         uses: actions/deploy-pages@v4
